@@ -108,15 +108,23 @@ function scrollableAncestor(target: EventTarget | null): HTMLElement | null {
   return null
 }
 
+/** Distância (px) de arrasto extra no topo antes de revelar o header. */
+const HEADER_OVERSCROLL_THRESHOLD = 48
+const HEADER_COLLAPSE_THRESHOLD = 24
+
 /**
  * Cria um conjunto independente de handlers para um container rolável.
  * Use uma instância por container para não misturar o `scrollTop` de um com o
  * outro quando o usuário troca de seção.
+ *
+ * Regra no mobile: rolar para baixo recolhe o header; chegar ao topo rolando
+ * não revela. No topo, um arrasto excedente para baixo revela — assim dá para
+ * ler desde o início sem o header abrir sozinho.
  */
 export function createHeaderScrollHandlers() {
   let touchStartY = 0
   let touchLastY = 0
-  let scrolledDown = false
+  let overscroll = 0
   let scrollTarget: HTMLElement | null = null
 
   function onScroll(event: Event) {
@@ -125,21 +133,16 @@ export function createHeaderScrollHandlers() {
     if (!(target instanceof HTMLElement)) return
 
     // Esconder a lista (ao abrir uma conversa) gera um scroll residual com
-    // scrollTop 0; isso não é gesto do usuário e não deve abrir o header.
+    // scrollTop 0; isso não é gesto do usuário e não deve recolher o header.
     if (target.offsetParent === null || target.clientHeight === 0) return
 
     if (target !== scrollTarget) {
       scrollTarget = target
-      scrolledDown = target.scrollTop > 24
-      if (!scrolledDown) return
+      if (target.scrollTop <= HEADER_COLLAPSE_THRESHOLD) return
     }
 
-    const scrollTop = target.scrollTop
-    if (scrollTop > 24) {
-      scrolledDown = true
+    if (target.scrollTop > HEADER_COLLAPSE_THRESHOLD) {
       chatHeaderCollapsed.value = true
-    } else if (!mobileKeyboardOpen.value && scrollTop <= 8 && scrolledDown) {
-      chatHeaderCollapsed.value = false
     }
   }
 
@@ -147,36 +150,52 @@ export function createHeaderScrollHandlers() {
     const touchEvent = event as TouchEvent
     touchStartY = touchEvent.touches[0]?.clientY ?? 0
     touchLastY = touchStartY
+    overscroll = 0
   }
 
   function onTouchMove(event: Event) {
     if (!isMobileHeader()) return
-    // Se existe conteúdo para rolar, o scroll já controla o cabeçalho.
-    if (scrollableAncestor(event.target)) return
 
     const touchEvent = event as TouchEvent
     const y = touchEvent.touches[0]?.clientY ?? 0
     const delta = y - touchLastY
     if (Math.abs(delta) < 1) return
+    touchLastY = y
+
+    const scroller = scrollableAncestor(event.target)
+    if (scroller) {
+      // Já no topo: só o arrasto excedente para baixo revela o header.
+      if (scroller.scrollTop <= 0 && delta > 0) {
+        event.preventDefault()
+        overscroll += delta
+        if (!mobileKeyboardOpen.value && overscroll >= HEADER_OVERSCROLL_THRESHOLD) {
+          chatHeaderCollapsed.value = false
+        }
+      } else {
+        overscroll = 0
+      }
+      return
+    }
 
     // A área não é rolável: o gesto é do header, não da página (nem pull-to-refresh).
     event.preventDefault()
-    touchLastY = y
 
     const total = y - touchStartY
     // Dedo para cima equivale a rolar para baixo na página.
-    if (total < -24) chatHeaderCollapsed.value = true
-    else if (!mobileKeyboardOpen.value && total > 24) chatHeaderCollapsed.value = false
+    if (total < -HEADER_COLLAPSE_THRESHOLD) chatHeaderCollapsed.value = true
+    else if (!mobileKeyboardOpen.value && total > HEADER_COLLAPSE_THRESHOLD) {
+      chatHeaderCollapsed.value = false
+    }
   }
 
   function onTouchEnd() {
     touchStartY = 0
     touchLastY = 0
+    overscroll = 0
   }
 
   function reset() {
     onTouchEnd()
-    scrolledDown = false
     scrollTarget = null
   }
 

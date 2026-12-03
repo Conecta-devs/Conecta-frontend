@@ -13,17 +13,16 @@ import {
     type AgendaItemInput,
     type AgendaKind,
 } from '@/features/dashboard/services/agenda'
-import AgendaDetailsButton from '@/features/dashboard/components/AgendaDetailsButton.vue'
 import AgendaDetailsModal from '@/features/dashboard/components/AgendaDetailsModal.vue'
+import AgendaItemCard from '@/features/dashboard/components/AgendaItemCard.vue'
 import AppModal from '@/features/dashboard/components/AppModal.vue'
 import ConfirmDialog from '@/features/dashboard/components/ConfirmDialog.vue'
 import PageHeader from '@/features/dashboard/components/PageHeader.vue'
 import AsyncState from '@/features/dashboard/components/AsyncState.vue'
-import calendarEvent from '@/features/dashboard/assets/agenda/calendar-event.svg'
 import { getUserProfile } from '@/features/auth/services/auth'
 import { currentUser, saveSession } from '@/shared/services/session'
-import { AppButton } from '@/shared/ui'
-import { formatDateTime, isOrganizer } from '@/features/dashboard/utils/format'
+import { AppButton, AppDashboardIcon } from '@/shared/ui'
+import { isOrganizer } from '@/features/dashboard/utils/format'
 
 interface AgendaForm {
     title: string
@@ -61,8 +60,19 @@ const detailsOpen = ref(false)
 const detailsItems = ref<AgendaItem[]>([])
 const cancellingAgendaId = ref<string | null>(null)
 const agendaToCancel = ref<AgendaItem | null>(null)
+const showPastEvents = ref(false)
 
 const isEditing = computed(() => editingAgendaId.value !== null)
+
+/** Próximos: ainda não terminaram. Anteriores: já terminaram, do mais recente ao mais antigo. */
+const upcomingItems = computed(() =>
+    agendaItems.value.filter((item) => Date.parse(item.endsAt) >= Date.now()),
+)
+const pastItems = computed(() =>
+    agendaItems.value
+        .filter((item) => Date.parse(item.endsAt) < Date.now())
+        .reverse(),
+)
 
 let successMessageTimeout: ReturnType<typeof setTimeout> | null = null
 
@@ -81,14 +91,6 @@ function showSuccessMessage(message: string) {
         successMessage.value = ''
         successMessageTimeout = null
     }, 5000)
-}
-
-function kindLabel(item: AgendaItem): string {
-    return item.kind === 'conversation' ? 'Roda de conversa' : 'Evento'
-}
-
-function formatLabel(item: AgendaItem): string {
-    return item.format === 'in_person' ? 'Presencial' : 'Online'
 }
 
 function toDateTimeLocal(value: string): string {
@@ -360,60 +362,55 @@ onUnmounted(clearSuccessMessage)
         </div>
 
         <div v-else class="flex flex-col gap-4">
-            <article v-for="item in agendaItems" :key="item.id"
-                class="flex w-full flex-wrap items-center justify-between gap-6 rounded-card border border-traceline bg-white p-6 max-[620px]:p-5">
-                <div class="flex min-w-0 flex-1 flex-col gap-2.5">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span class="rounded-md bg-traceline px-2.5 py-1.5 text-h6 font-medium text-co-blue">
-                            {{ kindLabel(item) }}
-                        </span>
-                        <span class="rounded-md bg-s-coral px-2.5 py-1.5 text-h6 font-medium text-co-blue">
-                            {{ formatLabel(item) }}
-                        </span>
-                    </div>
+            <AgendaItemCard
+                v-for="item in upcomingItems"
+                :key="item.id"
+                :item="item"
+                :organizer="isOrganizer(item, currentUser.user?.sub)"
+                :cancelling="cancellingAgendaId === item.id"
+                @details="openDetails"
+                @edit="beginEdit"
+                @cancel="cancelItem"
+            />
 
-                    <h3 class="break-words text-h3 font-semibold text-co-blue">
-                        {{ item.title }}
-                    </h3>
+            <p v-if="upcomingItems.length === 0"
+                class="rounded-card border border-dashed border-traceline bg-co-white p-8 text-center text-h6 font-medium text-text-2">
+                Nenhum encontro a partir de hoje.
+            </p>
 
-                    <div class="flex items-center gap-2.5">
-                        <span class="relative block h-[15.804px] w-[14.222px] shrink-0 overflow-hidden">
-                            <img :src="calendarEvent" alt=""
-                                class="absolute inset-0 block h-full w-full max-w-none" />
+            <section v-if="pastItems.length > 0"
+                class="mt-2 overflow-hidden rounded-card border border-traceline bg-white">
+                <button type="button"
+                    class="flex w-full items-center justify-between gap-3 px-6 py-5 text-left transition-colors hover:bg-s-blue/20 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-co-blue max-[620px]:px-5"
+                    :aria-expanded="showPastEvents"
+                    aria-controls="agenda-eventos-anteriores"
+                    @click="showPastEvents = !showPastEvents">
+                    <span class="flex min-w-0 flex-wrap items-center gap-2.5">
+                        <span class="text-h3 font-semibold text-co-blue">Eventos anteriores</span>
+                        <span
+                            class="rounded-full bg-traceline px-2.5 py-0.5 text-h6 font-medium text-co-blue">
+                            {{ pastItems.length }}
                         </span>
-                        <p class="text-h6 font-medium text-text-2">
-                            {{ formatDateTime(item.startsAt) }} – {{ formatDateTime(item.endsAt) }}
-                        </p>
-                    </div>
+                    </span>
+                    <AppDashboardIcon name="chevron-right" :size="20"
+                        class="shrink-0 text-co-blue transition-transform duration-200 motion-reduce:transition-none"
+                        :class="{ 'rotate-90': showPastEvents }" />
+                </button>
 
-                    <p class="text-h6 font-medium text-text-2">
-                        <template v-if="isOrganizer(item, currentUser.user?.sub)">
-                            Organizado por você
-                        </template>
-                        <template v-else-if="item.organizer?.name">
-                            Organizado por {{ item.organizer.name }}
-                        </template>
-                        <template v-else>
-                            Organizado por um estudante
-                        </template>
-                    </p>
+                <div v-if="showPastEvents" id="agenda-eventos-anteriores"
+                    class="flex flex-col gap-4 border-t border-traceline p-4 max-[620px]:p-3">
+                    <AgendaItemCard
+                        v-for="item in pastItems"
+                        :key="item.id"
+                        :item="item"
+                        :organizer="isOrganizer(item, currentUser.user?.sub)"
+                        :cancelling="cancellingAgendaId === item.id"
+                        @details="openDetails"
+                        @edit="beginEdit"
+                        @cancel="cancelItem"
+                    />
                 </div>
-
-                <div
-                    class="flex shrink-0 flex-wrap items-center gap-2.5 max-[620px]:!grid max-[620px]:!w-full max-[620px]:grid-cols-2 max-[620px]:gap-2.5">
-                    <AgendaDetailsButton class="max-[620px]:!w-full" @click="openDetails(item)" />
-                    <button v-if="isOrganizer(item, currentUser.user?.sub)" type="button"
-                        class="h-[50px] w-[150px] rounded-button border border-co-blue bg-co-white text-h5 font-medium text-co-blue transition-colors hover:bg-s-blue/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-co-blue max-[620px]:!w-full"
-                        @click="beginEdit(item)">
-                        Editar
-                    </button>
-                    <button v-if="isOrganizer(item, currentUser.user?.sub)" type="button"
-                        class="h-[50px] w-[150px] rounded-button border border-co-coral bg-co-white text-h5 font-medium text-co-coral transition-colors hover:bg-s-coral focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-co-coral disabled:opacity-50 max-[620px]:col-span-2 max-[620px]:justify-self-center max-[620px]:!w-[calc(50%_-_5px)]"
-                        :disabled="cancellingAgendaId === item.id" @click="cancelItem(item)">
-                        {{ cancellingAgendaId === item.id ? 'Cancelando...' : 'Cancelar' }}
-                    </button>
-                </div>
-            </article>
+            </section>
         </div>
 
         <AppModal
