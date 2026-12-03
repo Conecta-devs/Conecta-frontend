@@ -141,3 +141,19 @@
     font-family: var(--font-sans);
   }
 }
+
+/*
+ * iOS Safari aplica zoom automático ao focar um campo cuja fonte é menor que
+ * 16px — o que desloca a viewport e quebra a experiência ao abrir o teclado.
+ * Em telas de toque (e no breakpoint mobile) os campos passam a usar 16px.
+ *
+ * A regra fica fora dos layers de propósito: assim vence as utilities
+ * `text-h6`/`text-xs`/`text-sm` (12–14px) aplicadas nos controles.
+ */
+@media (hover: none) and (pointer: coarse), (max-width: 620px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
