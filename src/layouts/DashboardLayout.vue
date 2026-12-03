@@ -6,6 +6,8 @@ import Sidebar from '@/features/dashboard/components/AppSidebar.vue'
 import ProfileSetupModal from '@/features/profile/ProfileSetupModal.vue'
 import {
   expandChatHeader,
+  mobileKeyboardHeight,
+  mobileKeyboardOffset,
   mobileKeyboardOpen,
 } from '@/features/dashboard/composables/chatHeader'
 import {
@@ -108,7 +110,20 @@ function toggleMobileMenu() {
 
 <template>
   <div
-    class="dashboard-page flex min-h-dvh bg-co-white text-text-1"
+    class="dashboard-page flex bg-co-white text-text-1"
+    :class="
+      mobileKeyboardOpen
+        ? 'max-[620px]:!h-[var(--chat-keyboard-height)] max-[620px]:!min-h-0 max-[620px]:overflow-hidden'
+        : 'min-h-dvh'
+    "
+    :style="
+      mobileKeyboardOpen
+        ? {
+            '--chat-keyboard-height': `${mobileKeyboardHeight}px`,
+            transform: `translateY(${mobileKeyboardOffset}px)`,
+          }
+        : undefined
+    "
   >
     <button
       v-if="mobileMenuOpen"

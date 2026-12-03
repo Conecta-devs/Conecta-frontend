@@ -1971,6 +1971,16 @@ watch(activeSection, () => {
   conversationListScrollHandlers.reset()
 })
 
+// Com o teclado aberto a lista encolhe; mantém a conversa ancorada no fim para
+// não esconder as mensagens mais recentes atrás do composer.
+watch(mobileKeyboardOpen, (open) => {
+  if (!open) return
+  void nextTick(() => {
+    const container = messagesElement.value
+    if (container) container.scrollTop = container.scrollHeight
+  })
+})
+
 onMounted(() => {
   chatPageMounted = true
   if (chatSocketStatus.value === 'connected') void onSocketConnected()

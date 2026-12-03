@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 
 /**
  * Estado do cabeçalho do dashboard no mobile.
@@ -10,18 +10,41 @@ import { ref } from 'vue'
 export const chatHeaderCollapsed = ref(false)
 export const mobileKeyboardOpen = ref(false)
 export const mobileKeyboardHeight = ref(0)
+/** Deslocamento da visual viewport quando o iOS a panha para revelar o campo. */
+export const mobileKeyboardOffset = ref(0)
 
 let viewportHeightWithoutKeyboard = 0
 let collapsedBeforeKeyboard = false
+let offsetSyncFrame = 0
+
+/**
+ * O iOS anima o pan da visual viewport ao abrir o teclado e nem sempre dispara
+ * `visualViewport.scroll` no fim. Um rAF curto garante que o offset final seja
+ * aplicado mesmo se os eventos chegarem fora de ordem.
+ */
+function trackKeyboardOffset(durationMs: number) {
+  cancelAnimationFrame(offsetSyncFrame)
+  const until = performance.now() + durationMs
+  const step = () => {
+    if (!mobileKeyboardOpen.value) return
+    const viewport = window.visualViewport
+    if (viewport) mobileKeyboardOffset.value = viewport.offsetTop
+    if (performance.now() < until) offsetSyncFrame = requestAnimationFrame(step)
+  }
+  offsetSyncFrame = requestAnimationFrame(step)
+}
 
 export function expandChatHeader() {
   if (mobileKeyboardOpen.value) return
   chatHeaderCollapsed.value = false
 }
 
-function setMobileKeyboardOpen(open: boolean, height: number) {
+function setMobileKeyboardOpen(open: boolean, height: number, offset: number) {
   if (open === mobileKeyboardOpen.value) {
-    if (open) mobileKeyboardHeight.value = height
+    if (open) {
+      mobileKeyboardHeight.value = height
+      mobileKeyboardOffset.value = offset
+    }
     return
   }
 
@@ -29,14 +52,20 @@ function setMobileKeyboardOpen(open: boolean, height: number) {
     collapsedBeforeKeyboard = chatHeaderCollapsed.value
     chatHeaderCollapsed.value = true
     mobileKeyboardHeight.value = height
-    // O teclado pode empurrar o viewport; volta ao topo para manter a seta e o nome visíveis.
-    window.scrollTo(0, 0)
-  } else {
-    chatHeaderCollapsed.value = collapsedBeforeKeyboard
-    mobileKeyboardHeight.value = 0
+    mobileKeyboardOffset.value = offset
+    mobileKeyboardOpen.value = true
+    // Depois do layout encolher (shell + página do chat), zera o scroll da
+    // janela. Antes disso o iOS ainda pode deslocar a visual viewport.
+    void nextTick(() => window.scrollTo(0, 0))
+    trackKeyboardOffset(600)
+    return
   }
 
-  mobileKeyboardOpen.value = open
+  cancelAnimationFrame(offsetSyncFrame)
+  chatHeaderCollapsed.value = collapsedBeforeKeyboard
+  mobileKeyboardHeight.value = 0
+  mobileKeyboardOffset.value = 0
+  mobileKeyboardOpen.value = false
 }
 
 /** Impede que um gesto no cabeçalho ou no form rol a página com o teclado aberto. */
@@ -58,20 +87,22 @@ export function setupMobileKeyboardDetection(isMessageInputFocused: () => boolea
   const update = () => {
     if (!isMobileHeader()) {
       viewportHeightWithoutKeyboard = viewport.height || window.innerHeight
-      if (mobileKeyboardOpen.value) setMobileKeyboardOpen(false, 0)
+      if (mobileKeyboardOpen.value) setMobileKeyboardOpen(false, 0, 0)
       return
     }
 
     const height = viewport.height || window.innerHeight
     if (!isMessageInputFocused()) {
       viewportHeightWithoutKeyboard = height
-      if (mobileKeyboardOpen.value) setMobileKeyboardOpen(false, 0)
+      if (mobileKeyboardOpen.value) setMobileKeyboardOpen(false, 0, 0)
       return
     }
 
     if (height > viewportHeightWithoutKeyboard) viewportHeightWithoutKeyboard = height
     const open = viewportHeightWithoutKeyboard - height > 120
-    setMobileKeyboardOpen(open, height)
+    // O iOS pode manter o layout e panhar a visual viewport para revelar o
+    // campo; sem compensar `offsetTop` a tela mostra a região errada.
+    setMobileKeyboardOpen(open, height, viewport.offsetTop)
   }
 
   viewport.addEventListener('resize', update)
@@ -83,7 +114,7 @@ export function setupMobileKeyboardDetection(isMessageInputFocused: () => boolea
     viewport.removeEventListener('resize', update)
     viewport.removeEventListener('scroll', update)
     window.removeEventListener('resize', update)
-    if (mobileKeyboardOpen.value) setMobileKeyboardOpen(false, 0)
+    if (mobileKeyboardOpen.value) setMobileKeyboardOpen(false, 0, 0)
   }
 }
 
